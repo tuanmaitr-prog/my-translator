@@ -1,1 +1,66 @@
-placeholder
+# Build the unsigned .ipa on GitHub's macOS runner — no Mac needed.
+# Trigger: push to main, or Actions tab -> Run workflow.
+# Output: artifact "MyTranslator-ipa" containing MyTranslator.ipa.
+#
+# Same shape as the AIKeyboard build that succeeded 2026-12-09:
+# check the repo layout first, install XcodeGen, generate the project,
+# build unsigned, zip Payload into an .ipa, upload it as an artifact.
+name: Build My Translator (unsigned .ipa)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show repo files
+        run: |
+          pwd
+          ls -la
+          echo "--- project.yml must be at the repo root ---"
+          if [ -f project.yml ]; then
+            echo "project.yml OK at repo root"
+          else
+            echo "ERROR: project.yml NOT at repo root (xcodegen would fail here)"
+            echo "Files found (max 3 levels deep):"
+            find . -maxdepth 3 -type f -not -path './.git/*' | head -60
+            exit 1
+          fi
+
+      - name: Install XcodeGen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen --version
+          xcodegen generate --spec project.yml
+          ls -la
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -version
+          xcodebuild -project MyTranslator.xcodeproj \
+            -scheme MyTranslator \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/MyTranslator.app" Payload/
+          zip -r MyTranslator.ipa Payload
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyTranslator-ipa
+          path: MyTranslator.ipa
