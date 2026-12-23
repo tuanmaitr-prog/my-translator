@@ -1,0 +1,30 @@
+# MyTranslator — XcodeGen project spec.
+# No Mac needed to author this: `xcodegen generate` (GitHub Actions does
+# it) produces MyTranslator.xcodeproj, then xcodebuild builds the unsigned .ipa.
+#
+# Single target: the translator app itself (SwiftUI, iOS 16+).
+# No extensions, no App Groups — a standalone app, so a free Apple ID
+# can sign it in AltStore without the entitlement problems the keyboard
+# project hit.
+
+name: MyTranslator
+
+options:
+  bundleIdPrefix: com.mytranslator
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  MyTranslator:
+    type: application
+    platform: iOS
+    sources:
+      - MyTranslator
+    info:
+      path: MyTranslator/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mytranslator.app
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
