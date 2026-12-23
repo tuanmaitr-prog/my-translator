@@ -230,7 +230,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
                 Section("Siri") {
-                    Text("Nói “Hey Siri, open My Translator” để mở app, hoặc “Hey Siri, start translating in My Translator” để mở thẳng vào chế độ nghe.")
+                    Text("Nói “Hey Siri, open My Translator” để mở app.")
                         .font(.callout)
                 }
             }
