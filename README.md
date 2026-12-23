@@ -41,8 +41,8 @@ gọi bằng Siri: **“Hey Siri, open My Translator”**.
 1. Mở app → bấm Bắt đầu → cho phép **Micro** và **Nhận dạng giọng nói**.
 2. Bấm bánh răng ⚙️ → dán key Gemini (lấy free tại
    https://aistudio.google.com/apikey) → Xong.
-3. Siri: “Hey Siri, open My Translator”, hoặc “Hey Siri, start
-   translating in My Translator” để mở thẳng vào chế độ nghe.
+3. Siri: “Hey Siri, open My Translator” để mở app. (Phím tắt mở thẳng vào chế độ nghe sẽ thêm ở bản sau.)
+
 
 ## Lưu ý đã biết
 
