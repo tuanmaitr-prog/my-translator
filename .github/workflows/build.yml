@@ -1,23 +1,15 @@
-# Build the unsigned .ipa on GitHub's macOS runner — no Mac needed.
-# Trigger: push to main, or Actions tab -> Run workflow.
-# Output: artifact "MyTranslator-ipa" containing MyTranslator.ipa.
-#
-# Same shape as the AIKeyboard build that succeeded 2026-12-09:
-# check the repo layout first, install XcodeGen, generate the project,
-# build unsigned, zip Payload into an .ipa, upload it as an artifact.
 name: Build My Translator (unsigned .ipa)
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Show repo files
         run: |
@@ -52,6 +44,20 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
+
+      - name: Patch Info.plist (permissions the build drops)
+        run: |
+          echo "--- INFOPLIST_FILE actually used by the generated project ---"
+          xcodebuild -project MyTranslator.xcodeproj -scheme MyTranslator -configuration Release -sdk iphoneos -showBuildSettings | grep -i infopList || true
+          APP_PLIST="build/Build/Products/Release-iphoneos/MyTranslator.app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$APP_PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$APP_PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :NSSpeechRecognitionUsageDescription" "$APP_PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'My Translator'" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'My Translator needs the microphone to hear the conversation and translate it.'" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'My Translator uses speech recognition to turn what each person says into text for translation.'" "$APP_PLIST"
+          echo "--- Final Info.plist ---"
+          plutil -p "$APP_PLIST"
 
       - name: Package .ipa
         run: |
