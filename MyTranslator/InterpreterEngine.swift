@@ -60,12 +60,18 @@ final class InterpreterEngine: NSObject, ObservableObject {
     @Published var pair: LanguagePair = LanguagePair.load() {
         didSet { pair.save(); stop() }
     }
+    /// Swap the two sides of the conversation (which half is mine).
+    @Published var flipped = false {
+        didSet { stop() }
+    }
 
     private let audioEngine = AVAudioEngine()
     private let synthesizer = AVSpeechSynthesizer()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private var listenLang: Lang
+    /// Language being listened to right now (read by the UI to show
+    /// live speech in the right half).
+    var listenLang: Lang
     private var isRunning = false
     private var handledFinal = false
     private var emptyRestarts = 0
@@ -102,7 +108,7 @@ final class InterpreterEngine: NSObject, ObservableObject {
             isRunning = true
             heardText = ""
             translatedText = ""
-            listenLang = pair.first
+            listenLang = flipped ? pair.second : pair.first
             emptyRestarts = 0
             state = .listening
             beginListening(locale: listenLang)
@@ -136,6 +142,12 @@ final class InterpreterEngine: NSObject, ObservableObject {
         translatedText = text
         heardText = phrase.text(for: listenLang.code2)
         speakAndResume(text, lang: other)
+    }
+
+    /// Speak any text aloud in the given language (replay a bubble).
+    func speakText(_ text: String, lang: Lang) {
+        guard !text.isEmpty else { return }
+        speakAndResume(text, lang: lang)
     }
 
     /// Read the current translation aloud again.
@@ -252,16 +264,27 @@ final class InterpreterEngine: NSObject, ObservableObject {
         stopListening()
         state = .speaking
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: lang.tts)
+        utterance.voice = bestVoice(for: lang)
             ?? AVSpeechSynthesisVoice(language: lang.ttsFallback)
         // AVSpeechUtterance rate: 0.5 is normal speed, 1.0 is the maximum.
         // KeyStore holds a 0.8-1.2x multiplier (default 1.0x), so scale it.
         utterance.rate = Float(0.5 * KeyStore.speechRate())
-        
         utterance.volume = 1.0
         synthesizer.speak(utterance)
     }
-        //
+
+    /// Best installed voice for a language: premium, then enhanced,
+    /// then the plain one — closer to natural speech than the default.
+    private func bestVoice(for lang: Lang) -> AVSpeechSynthesisVoice? {
+        let prefix = String(lang.tts.prefix(2))
+        let matches = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(prefix) }
+        return matches.first { $0.quality == .premium }
+            ?? matches.first { $0.quality == .enhanced }
+            ?? matches.first { $0.language == lang.tts }
+            ?? matches.first
+    }
+
     // MARK: - Permissions
 
     private func requestSpeechAuthorization() async -> Bool {
@@ -285,7 +308,9 @@ extension InterpreterEngine: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                                        didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            guard self.isRunning, self.state == .speaking else { return }
+            // Replay of a bubble while idle: just go back to idle.
+            if !self.isRunning { self.state = .idle; return }
+            guard self.state == .speaking else { return }
             // Xoay lượt: lượt sau nghe ngôn ngữ còn lại.
             self.listenLang = self.pair.other(of: self.listenLang)
             self.state = .listening
