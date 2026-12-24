@@ -69,6 +69,13 @@ final class InterpreterEngine: NSObject, ObservableObject {
     private let synthesizer = AVSpeechSynthesizer()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    /// Fires 1.5s after the last partial result: if the speaker has gone
+    /// quiet, treat the partial text as the finished sentence. iOS does
+    /// not reliably deliver a final result while audio keeps streaming,
+    /// so the app must not wait on isFinal alone — otherwise it listens
+    /// forever and never translates.
+    private var silenceTask: Task<Void, Never>?
+    private var listenStartedAt = Date()
     /// Language being listened to right now (read by the UI to show
     /// live speech in the right half).
     var listenLang: Lang
@@ -166,6 +173,9 @@ final class InterpreterEngine: NSObject, ObservableObject {
     private func beginListening(locale lang: Lang) {
         guard isRunning else { return }
         handledFinal = false
+        listenStartedAt = Date()
+        silenceTask?.cancel()
+        silenceTask = nil
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: lang.bcp47)) else {
             errorMessage = "iPhone chưa hỗ trợ nhận dạng \(lang.name)."
             stop()
@@ -187,10 +197,20 @@ final class InterpreterEngine: NSObject, ObservableObject {
                 if let result {
                     self.heardText = result.bestTranscription.formattedString
                     if result.isFinal {
+                        self.silenceTask?.cancel()
+                        self.silenceTask = nil
                         let text = result.bestTranscription.formattedString
                             .trimmingCharacters(in: .whitespacesAndNewlines)
                         if !text.isEmpty {
                             await self.handleFinal(text)
+                        }
+                    } else {
+                        // Partial only: restart the silence timer, and cap
+                        // one utterance at 12s so a long monologue still
+                        // gets translated instead of listening forever.
+                        self.scheduleSilenceFinalize()
+                        if Date().timeIntervalSince(self.listenStartedAt) > 12 {
+                            await self.finalizeCurrentSpeech()
                         }
                     }
                 }
@@ -224,6 +244,8 @@ final class InterpreterEngine: NSObject, ObservableObject {
 
     private func stopListening() {
         handledFinal = true
+        silenceTask?.cancel()
+        silenceTask = nil
         recognitionRequest?.endAudio()
         if audioEngine.isRunning {
             audioEngine.stop()
@@ -231,6 +253,26 @@ final class InterpreterEngine: NSObject, ObservableObject {
         }
         recognitionTask = nil
         recognitionRequest = nil
+    }
+
+    /// The speaker went quiet (or talked too long): finish the current
+    /// partial sentence now instead of waiting for a final result.
+    private func finalizeCurrentSpeech() async {
+        guard isRunning, !handledFinal else { return }
+        let text = heardText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        silenceTask?.cancel()
+        silenceTask = nil
+        await handleFinal(text)
+    }
+
+    private func scheduleSilenceFinalize() {
+        silenceTask?.cancel()
+        silenceTask = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await self.finalizeCurrentSpeech()
+        }
     }
 
     private func handleFinal(_ text: String) async {

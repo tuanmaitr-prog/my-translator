@@ -29,10 +29,26 @@ enum TranslationService {
         }
         guard let (data, _) = try? await URLSession.shared.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let status = json["responseStatus"] as? Int, status == 200,
               let responseData = json["responseData"] as? [String: Any],
-              let translated = responseData["translatedText"] as? String,
-              !translated.isEmpty,
-              translated.uppercased() != "QUERY LENGTH LIMIT EXCEEDED" else {
+              var translated = responseData["translatedText"] as? String,
+              !translated.isEmpty else {
+            return nil
+        }
+        // MyMemory answers errors with a warning instead of a translation.
+        if translated.uppercased().hasPrefix("MYMEMORY WARNING")
+            || translated.uppercased() == "QUERY LENGTH LIMIT EXCEEDED" {
+            return nil
+        }
+        // MyMemory sometimes echoes the percent-encoded query back
+        // instead of a translation — decode it first.
+        if let decoded = translated.removingPercentEncoding {
+            translated = decoded
+        }
+        // An echo of the input is not a translation.
+        if translated.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            == text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           translated.rangeOfCharacter(from: .letters) != nil {
             return nil
         }
         return translated
