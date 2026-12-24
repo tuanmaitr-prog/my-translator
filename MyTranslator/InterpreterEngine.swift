@@ -254,11 +254,14 @@ final class InterpreterEngine: NSObject, ObservableObject {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: lang.tts)
             ?? AVSpeechSynthesisVoice(language: lang.ttsFallback)
-        utterance.rate = Float(KeyStore.speechRate())
+        // AVSpeechUtterance rate: 0.5 is normal speed, 1.0 is the maximum.
+        // KeyStore holds a 0.8-1.2x multiplier (default 1.0x), so scale it.
+        utterance.rate = Float(0.5 * KeyStore.speechRate())
+        
         utterance.volume = 1.0
         synthesizer.speak(utterance)
     }
-
+        //
     // MARK: - Permissions
 
     private func requestSpeechAuthorization() async -> Bool {
